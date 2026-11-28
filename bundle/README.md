@@ -10,17 +10,17 @@ Install installer **v1.5.2** on a new Debian or Ubuntu host from an interactive 
 curl -fsSL https://github.com/Ops-Rabbit/opsrabbit-installer/releases/download/v1.5.2/install.sh | sudo bash
 ```
 
-The versioned bootstrap downloads the matching bundle and verifies its published SHA-256 checksum. Existing installations must use the migration procedure below to refresh the helper and its release library; application image updates alone do not install the new cleanup behavior.
+The versioned bootstrap downloads the matching bundle and verifies its published SHA-256 checksum. For an OpenSandbox 1.2.1 installation, select a published bundle that contains the new pins. Existing installations can refresh the helper and its release library using the migration procedure below.
 
 ## Requirements
 
-The installer recognizes x86-64 and 64-bit ARM hosts, including AWS Graviton. Release manifests must advertise the host platform; older releases without a platform list are amd64-only and are rejected on ARM64 before application services change. After each product, custom sandbox and lifecycle-server pull, the helper inspects the actual image OS/architecture before maintenance; a Docker platform warning cannot permit emulation. 32-bit ARM is unsupported. ARM64 rollout remains blocked until the pinned patched OpenSandbox server is replaced with a published, verified multi-platform digest; this branch retains the existing pin until that artifact exists.
+The installer recognizes x86-64 and 64-bit ARM hosts, including AWS Graviton. Release manifests must advertise the host platform; older releases without a platform list are amd64-only and are rejected on ARM64 before application services change. After each product, custom sandbox and lifecycle-server pull, the helper inspects the actual image OS/architecture before maintenance; a Docker platform warning cannot permit emulation. 32-bit ARM is unsupported. Use a bundle with the OpenSandbox 1.2.1 multi-platform server pin for ARM64 installations.
 
 - Ubuntu Server 24.04 LTS or 26.04 LTS, Debian 13, or Amazon Linux 2023 (Amazon Linux support requires a bundle newer than v1.5.2)
-- x86-64 or ARM64 CPU architecture (ARM64 rollout requires the multi-platform server pin described above)
+- x86-64 or ARM64 CPU architecture
 - `root` or passwordless `sudo` for the initial installation
 - Network access to the configured Amazon ECR registry and public container registries
-- ECR pull permissions for the OpsRabbit backend, web, and sandbox images
+- ECR pull permissions for `vg-backend`, `vg-webapp`, `vg-sandbox`, and `vg-opensandbox-server`
 - An EC2 instance role, existing AWS CLI credentials, or an AWS access key
 - DNS/firewall configuration appropriate for the chosen public URL
 
@@ -144,20 +144,23 @@ The `v1.3.3` bundle uses sandbox host-port pool `20000-29999` (10,000 ports). Th
 
 For an existing installation using `40000-41000`, update only `port_range_min` and `port_range_max` in `/opt/opsrabbit/opensandbox-config.toml`, preserving other settings. Apply your existing trusted-network restrictions to the new range, then run `cd /opt/opsrabbit && docker compose up -d --no-deps --force-recreate --wait opensandbox-server`. Keep the old range protected until existing sandboxes retire; their ports remain unchanged. Preserve `opensandbox-state` and allow a brief lifecycle/proxy interruption during recreation. No image rebuild is required.
 
-## OpenSandbox 1.1.1 upgrade
+## OpenSandbox 1.2.1 upgrade
 
-The `v1.3.3` bundle pins the server, execd, and egress images to the digests in the [official OpenSandbox 1.1.1 release manifest](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.1.1/docs/releases/1.1.1.yaml). This includes the upstream private-procfs compatibility fix needed by the workspace-only browser. These are digest pins, not a claim of verified image signatures or attestations. Published installer `v1.3.2` remains unchanged and contains the older provider images.
+This bundle pins the patched `vg-opensandbox-server:1.2.1-opsrabbit.1` image to a manifest that supports Linux amd64 and arm64. The server overlay lets Docker allocate ports directly from the configured range. The execd and egress pins come from the [OpenSandbox 1.2.1 release manifest](https://github.com/opensandbox-group/OpenSandbox/blob/release-1.2.1/docs/releases/1.2.1.yaml). The upstream egress image still carries the h11 and Brotli packages reported for CVE-2025-43859 and CVE-2026-111497.
 
-Pair this bundle with a backend image containing the SDK 1.1.1 byte-range file-download fix. Do not upgrade the provider independently of that backend fix.
+### Upgrade an existing host
 
-For an existing deployment:
+1. Use a complete OpsRabbit product release containing the OpenSandbox SDK 1.2.1 and supporting the host architecture. Confirm pull access to the three candidate images and keep the previous pins available for recovery. If the bundle uses a registry mirror, mirror the downstream server and verify its digest and platform for the target host before editing the pin.
+2. Schedule downtime. Back up PostgreSQL, the application and `opensandbox-state` volumes, and the deployed Compose, TOML and `.env` files. Confirm there is no pending product release with `opsrabbitctl status`. Disable sandbox execution and let managed sandboxes retire. Then run `opsrabbitctl stop` so a running lifecycle server cannot pick up a partial configuration change.
+3. In the deployment directory (normally `/opt/opsrabbit`), replace `services.opensandbox-server.image` in `docker-compose.yml` with the [bundle server pin](docker-compose.yml). Replace `runtime.execd_image` and `egress.image` in `opensandbox-config.toml` with the [bundle runtime pins](opensandbox-config.toml). Preserve the configured registry, other settings, secrets, volumes, port restrictions and AppArmor policy. Apply these pin edits directly to preserve host customization. `opsrabbitctl update` uses the deployed Compose and TOML files.
+4. When the installed product release already includes SDK 1.2.1, pre-pull the pinned server image with the deployment identity and run `opsrabbitctl start` to start the existing product version with the new provider pins. If a product upgrade is needed, run `opsrabbitctl update --version vX.Y.Z --backup-confirmed` with the exact compatible version. The helper verifies the lifecycle image and joins the Docker runtime bridge before starting the application.
+5. Run `opsrabbitctl status` and `opsrabbitctl health`. Confirm the intended product version, no pending release, and that the lifecycle service is healthy and running the configured image. Re-enable sandbox execution for a controlled thread and verify workspace commands, file reads, configured egress behavior, and browser operation before restoring normal traffic.
 
-1. Back up the persistent data and configuration described above, disable sandbox execution, and let existing managed sandboxes retire.
-2. Replace only `opensandbox-server.image` in the deployed `docker-compose.yml` with the pin in [the source Compose file](docker-compose.yml). Replace only `runtime.execd_image` and `egress.image` in the deployed `opensandbox-config.toml` with the pins in [the source runtime configuration](opensandbox-config.toml). Preserve all other settings, `.env`, volumes, port restrictions, and AppArmor configuration. Do not rerun the installer to replace customized configuration.
-3. For legacy helper versions, set `OPSRABBIT_DAEMON_IMAGE` in `.env` to the backend image containing the matching fix, then run `opsrabbitctl update`. It does not download new Compose or TOML files; step 2 is required. With the new helper, select a complete product release containing the fix with `opsrabbitctl update --version vX.Y.Z --backup-confirmed`. The helper preserves daemon-first shutdown and reconnects the lifecycle server to Docker's runtime bridge.
-4. Validate health, then enable sandboxing for a controlled thread and check workspace commands, binary/empty file reads, permitted network access, and browser open → snapshot → close before restoring normal sandbox traffic.
+### Roll back the provider
 
-The provider upgrade itself does not require rebuilding the OpsRabbit sandbox workload image. Existing sandbox containers retain their old execd/egress runtime until replaced. Ubuntu AppArmor/user-namespace setup is unchanged; this update does not disable host restrictions or require a reboot.
+1. Disable sandbox execution again, retire any sandboxes created during validation, and run `opsrabbitctl stop`.
+2. Restore the previous server, execd and egress pins together from the saved Compose and TOML files. Keep the lifecycle database and other volumes. If the old server cannot open the resulting lifecycle state, recover it from the pre-upgrade backup while services are stopped.
+3. With a compatible installed product version and no pending release, run `opsrabbitctl start`, `opsrabbitctl status` and `opsrabbitctl health`, then repeat the controlled sandbox verification. If a product upgrade left a pending release, follow [Product release selection and recovery](#product-release-selection-and-recovery) with that exact version. If the application also needs to roll back, recover the matching application release and data from the verified backup using your deployment recovery procedure.
 
 ## Browser/AppArmor compatibility upgrade
 
@@ -203,7 +206,7 @@ sudo ./migrate.sh --backup-confirmed --version v1.1.1
 
 For a nonstandard directory, pass the existing `OPSRABBIT_DEPLOY_DIR` through sudo explicitly. Migration installs the new helper and authentication/release libraries and adopts a complete product release. Hosts with an earlier versioned-release helper must also refresh it from this new bundle to switch discovery from GitHub to S3; updating application images alone does not update the helper. The required PostgreSQL/configuration backup remains the operator's responsibility. It does not replace your Compose/TOML files, public URL, secrets or volumes.
 
-OpenSandbox must already use the documented 1.1.1 server/execd/egress pins and the required host AppArmor policy. The migration preserves provider configuration; verify compatibility before running it, and complete the provider/browser upgrade sections first. Legacy hosts without `.aws-auth` must explicitly choose their deployment identity. A successful AWS identity check alone does not prove image access; candidate image pulls are required before maintenance.
+The migration preserves provider configuration. Before running it, apply the server, execd and egress pins compatible with the selected product release and verify the required host AppArmor policy. Legacy hosts without `.aws-auth` must explicitly choose their deployment identity. A successful AWS identity check alone does not prove image access; candidate image pulls are required before maintenance.
 
 Application startup performs its normal database migrations. Historical OpsRabbit sandbox aliases become the sandbox pin baked into the selected backend release; custom sandbox image values and enablement remain unchanged. Existing sandbox containers must retire before using a changed image. Do not automatically downgrade binaries after a database migration; use the release-compatible backup/recovery procedure.
 
