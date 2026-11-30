@@ -75,6 +75,8 @@ jq -e '.worker == null and .web == null' "$test_root/containers.json" >/dev/null
 jq -e '._deployment.worker_was_running == true' "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" >/dev/null
 if "$ctl" start > "$test_root/output" 2>&1; then echo 'Start bypassed pending recovery'; exit 1; fi
 "$ctl" deploy --adopt --backup-confirmed --version v1.1.1 > "$test_root/output" 2>&1
+grep -Fxq 'Selected OpsRabbit solution release v1.1.1.' "$test_root/output"
+grep -Fxq 'Any bundled managed agents and skills are updated with this solution release. Existing tenant permissions remain in effect.' "$test_root/output"
 jq -e '.worker == .daemon and (.web | contains("vg-webapp:v1.1.1")) and (.daemon | contains("vg-backend:v1.1.1"))' "$test_root/containers.json" >/dev/null
 [[ ! -f "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" ]]
 jq -e '.services.worker.image == .services.daemon.image' "$OPSRABBIT_DEPLOY_DIR/.release/current.compose.json" >/dev/null

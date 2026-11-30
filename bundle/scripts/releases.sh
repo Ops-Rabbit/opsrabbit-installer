@@ -182,6 +182,8 @@ release_deploy() {
   if [[ -f "${release_dir}/pending.json" && "$(jq -r .version "${release_dir}/pending.json")" != "$(jq -r .version "${release_candidate}")" ]]; then
     echo "An interrupted release is pending. Resume that exact version before selecting another release." >&2; return 1
   fi
+  printf 'Selected OpsRabbit solution release %s.\n' "$(jq -r .version "${release_candidate}")"
+  echo "Any bundled managed agents and skills are updated with this solution release. Existing tenant permissions remain in effect."
   release_cleanup_images || return 1
   while IFS= read -r image; do release_pull_native "${host_platform}" "${image}" || return 1; done < <(jq -r '.images | .backend,.frontend,.sandbox' "${release_candidate}")
   # A custom workload is preserved rather than replaced by the release default.
