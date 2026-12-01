@@ -23,7 +23,7 @@ jobs:
       - name: Test release migration and recovery in isolation
         run: |
           docker run --rm -v "$PWD:/work:ro" -v /etc/ssl/certs/ca-certificates.crt:/tmp/host-ca.crt:ro -w /work ubuntu:24.04 bash -c \
-            'sed -i s,http://,https://,g /etc/apt/sources.list.d/ubuntu.sources && apt-get -o Acquire::https::CaInfo=/tmp/host-ca.crt update --error-on=any -qq && apt-get -o Acquire::https::CaInfo=/tmp/host-ca.crt install -y -qq jq >/dev/null && bash tests/release-lifecycle.test.sh'
+            'sed -i -e s,http://,https://,g -e s,archive.ubuntu.com,azure.archive.ubuntu.com,g -e s,security.ubuntu.com,azure.archive.ubuntu.com,g /etc/apt/sources.list.d/ubuntu.sources && apt-get -o Acquire::https::CaInfo=/tmp/host-ca.crt update --error-on=any -qq && apt-get -o Acquire::https::CaInfo=/tmp/host-ca.crt install -y -qq jq >/dev/null && bash tests/release-lifecycle.test.sh'
       - name: Test operations helper
         run: |
           bash tests/opsrabbitctl.test.sh
@@ -33,7 +33,7 @@ jobs:
       - name: Test authentication user routing in isolation
         run: |
           docker run --rm -v "$PWD:/work:ro" -v /etc/ssl/certs/ca-certificates.crt:/tmp/host-ca.crt:ro -w /work ubuntu:24.04 bash -c \
-            'sed -i s,http://,https://,g /etc/apt/sources.list.d/ubuntu.sources && apt-get -o Acquire::https::CaInfo=/tmp/host-ca.crt update --error-on=any -qq && apt-get -o Acquire::https::CaInfo=/tmp/host-ca.crt install -y -qq sudo python3 jq >/dev/null && python3 tests/auth-user-routing.test.py'
+            'sed -i -e s,http://,https://,g -e s,archive.ubuntu.com,azure.archive.ubuntu.com,g -e s,security.ubuntu.com,azure.archive.ubuntu.com,g /etc/apt/sources.list.d/ubuntu.sources && apt-get -o Acquire::https::CaInfo=/tmp/host-ca.crt update --error-on=any -qq && apt-get -o Acquire::https::CaInfo=/tmp/host-ca.crt install -y -qq sudo python3 jq >/dev/null && python3 tests/auth-user-routing.test.py'
       - name: Test Docker installation
         run: sudo bash tests/docker-install.test.sh
       - name: Test AppArmor installation
