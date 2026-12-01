@@ -75,6 +75,8 @@ jq -e '.worker == null and .web == null' "$test_root/containers.json" >/dev/null
 jq -e '._deployment.worker_was_running == true' "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" >/dev/null
 if "$ctl" start > "$test_root/output" 2>&1; then echo 'Start bypassed pending recovery'; exit 1; fi
 "$ctl" deploy --adopt --backup-confirmed --version v1.1.1 > "$test_root/output" 2>&1
+grep -Fxq 'Selected OpsRabbit solution release v1.1.1.' "$test_root/output"
+grep -Fxq 'Any bundled managed agents and skills are updated with this solution release. Existing tenant permissions remain in effect.' "$test_root/output"
 jq -e '.worker == .daemon and (.web | contains("vg-webapp:v1.1.1")) and (.daemon | contains("vg-backend:v1.1.1"))' "$test_root/containers.json" >/dev/null
 [[ ! -f "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" ]]
 jq -e '.services.worker.image == .services.daemon.image' "$OPSRABBIT_DEPLOY_DIR/.release/current.compose.json" >/dev/null
@@ -100,6 +102,9 @@ sed -i 's|^OPSRABBIT_SANDBOX_IMAGE=.*|OPSRABBIT_SANDBOX_IMAGE=customer.invalid/w
 cp "$test_root/lifecycle.log" "$test_root/lifecycle-before"
 for backup_options in '' '--backup-confirmed --skip-backup'; do
   if "$ctl" update $backup_options --version v1.1.1 > "$test_root/output" 2>&1; then echo 'Accepted missing or conflicting backup choice'; exit 1; fi
+  if [[ -z "$backup_options" ]]; then
+    grep -Fq 'PostgreSQL, the OpsRabbit data volume, opensandbox-state and deployment configuration' "$test_root/output"
+  fi
   cmp "$test_root/lifecycle-before" "$test_root/lifecycle.log"
 done
 "$ctl" update --skip-backup --version v1.1.1 > "$test_root/output" 2>&1

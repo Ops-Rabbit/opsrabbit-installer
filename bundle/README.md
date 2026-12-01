@@ -126,6 +126,8 @@ Configuration is stored at `/opt/opsrabbit/.env` by default. Back it up securely
 
 Persistent data is held in Docker named volumes. Back up PostgreSQL, the OpsRabbit data volume, and the `opensandbox-state` lifecycle database before upgrades.
 
+Solution releases can include managed agents and skills packaged in the backend image. The existing solution update command covers those bundled changes together; there is no separate skill download, registry polling or per-skill approval in the installer. Existing tenant permissions still apply. The helper prints the selected solution version and this scope before image cleanup/pulls or maintenance. Review the product release notes and verify backups before authorizing an update. This does not change the existing backup flags or recovery procedure.
+
 ## Enable sandbox execution
 
 The installer starts OpenSandbox and initializes its application connection settings only when no sandbox configuration has been saved. New installations select the OpenSandbox provider, save the endpoint and encrypted API key, and use the installed sandbox image with workspace-only policy and session scope. **Execution remains disabled with mode Off** until an administrator enables it in **Configuration → Sandbox** and selects an execution mode.
