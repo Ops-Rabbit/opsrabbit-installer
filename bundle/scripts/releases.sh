@@ -172,7 +172,7 @@ release_deploy() {
   if [[ "${backup}" == true && "${skip_backup}" == true ]]; then
     echo "Choose either --backup-confirmed or --skip-backup." >&2; return 1
   fi
-  [[ "${backup}" == true || "${skip_backup}" == true ]] || { echo "Back up PostgreSQL and configuration, then pass --backup-confirmed, or explicitly choose --skip-backup." >&2; return 1; }
+  [[ "${backup}" == true || "${skip_backup}" == true ]] || { echo "Back up PostgreSQL, the OpsRabbit data volume, opensandbox-state and deployment configuration, then pass --backup-confirmed, or explicitly choose --skip-backup." >&2; return 1; }
   if [[ "${ecr_password_stdin}" == true ]]; then
     ecr_login --ecr-password-stdin || return 1
   else

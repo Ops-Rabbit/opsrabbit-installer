@@ -102,6 +102,9 @@ sed -i 's|^OPSRABBIT_SANDBOX_IMAGE=.*|OPSRABBIT_SANDBOX_IMAGE=customer.invalid/w
 cp "$test_root/lifecycle.log" "$test_root/lifecycle-before"
 for backup_options in '' '--backup-confirmed --skip-backup'; do
   if "$ctl" update $backup_options --version v1.1.1 > "$test_root/output" 2>&1; then echo 'Accepted missing or conflicting backup choice'; exit 1; fi
+  if [[ -z "$backup_options" ]]; then
+    grep -Fq 'PostgreSQL, the OpsRabbit data volume, opensandbox-state and deployment configuration' "$test_root/output"
+  fi
   cmp "$test_root/lifecycle-before" "$test_root/lifecycle.log"
 done
 "$ctl" update --skip-backup --version v1.1.1 > "$test_root/output" 2>&1
