@@ -52,7 +52,7 @@ services:
     restart: unless-stopped
 
   opensandbox-server:
-    image: ${ECR_REGISTRY:?Required}/vg-opensandbox-server:1.2.1-opsrabbit.1@sha256:7a795452f96988d34d26c8347060f27746730284d7c63081a19cc3de71cef812
+    image: ${ECR_REGISTRY:?Required}/vg-opensandbox-server:1.3.0-opsrabbit.1@sha256:b3cc70f435ddc74fe332dd745cbc02c56930005a89caa1ad5d0b81746c2d0fab
     ports:
       - "127.0.0.1:${OPENSANDBOX_PORT:-8080}:8080"
     environment:
