@@ -20,6 +20,8 @@ jobs:
           done
       - name: Test release discovery and failed upgrades
         run: bash tests/releases.test.sh
+      - name: Validate Managed Skill preservation
+        run: node --test tests/managed-skills-preservation.test.mjs
       - name: Test release migration and recovery in isolation
         run: |
           docker run --rm -v "$PWD:/work:ro" -v /etc/ssl/certs/ca-certificates.crt:/tmp/host-ca.crt:ro -w /work ubuntu:24.04 bash -c \

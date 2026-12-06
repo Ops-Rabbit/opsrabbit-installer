@@ -190,43 +190,72 @@ try {
 }
 const store = path.join(process.env.OPSRABBIT_NODE_DATA_DIR || path.join(os.homedir(), ".opsrabbit"), "managed-skills");
 const active = path.join(store, "active");
-try {
-  await fs.readlink(active);
-  process.exit(0);
-} catch (error) {
-  if (error.code !== "ENOENT") throw error;
-}
 const { loadBundledSkills } = await import(
   "/opt/opsrabbit/apps/backend/dist/services/bundled-skills.js"
 );
+async function hasInstalledGeneration() {
+  let target;
+  try {
+    target = await fs.readlink(active);
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+  if (!/^generation-[a-zA-Z0-9]+$/.test(target) ||
+      !loadBundledSkills(path.join(store, target)).skills.length) {
+    throw new Error("The installed Managed Skill store is invalid.");
+  }
+  return true;
+}
+if (await hasInstalledGeneration()) process.exit(0);
+async function syncDirectory(directory) {
+  const handle = await fs.open(directory, "r");
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
 const manifest = loadBundledSkills(source);
 if (!manifest.skills.length) process.exit(0);
 await fs.mkdir(store, { recursive: true, mode: 0o700 });
 const generation = await fs.mkdtemp(path.join(store, "generation-"));
 let activated = false;
 try {
+  const directories = new Set([generation]);
   for (const skill of manifest.skills) {
     for (const filename of Object.keys(skill.files)) {
       const relative = path.join(skill.name, filename);
       const destination = path.join(generation, relative);
       await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
+      for (let directory = path.dirname(destination); directory !== generation; directory = path.dirname(directory)) {
+        directories.add(directory);
+      }
       await fs.writeFile(destination, await fs.readFile(path.join(source, relative)), {
         mode: 0o600,
         flag: "wx",
+        flush: true,
       });
     }
   }
   await fs.writeFile(path.join(generation, "manifest.json"), JSON.stringify(manifest), {
     mode: 0o600,
     flag: "wx",
+    flush: true,
   });
   loadBundledSkills(generation);
+  for (const directory of [...directories].sort((left, right) => right.length - left.length)) {
+    await syncDirectory(directory);
+  }
+  await syncDirectory(store);
   try {
     await fs.symlink(path.basename(generation), active);
     activated = true;
+    await syncDirectory(store);
+    await syncDirectory(path.dirname(store));
     console.log("Preserved the installed Managed Skill packages.");
   } catch (error) {
-    if (error.code !== "EEXIST") throw error;
+    if (error.code !== "EEXIST" || !await hasInstalledGeneration()) throw error;
   }
 } finally {
   if (!activated) await fs.rm(generation, { recursive: true, force: true });
