@@ -38,8 +38,20 @@ case "$*" in
     fi
     exit 0 ;;
   'image inspect --format {{.Id}} '*) [[ "${TEST_FAILURE:-}" != previous-image-missing ]] || exit 1; image_id "${*: -1}"; exit 0 ;;
-  'image inspect --format {{index .Config.Labels "org.opencontainers.image.version"}} '*) [[ "${TEST_FAILURE:-}" == metadata ]] && echo v0.0.0 || echo v1.1.1; exit 0 ;;
-  'image inspect --format {{index .Config.Labels "org.opencontainers.image.revision"}} '*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; exit 0 ;;
+  'image inspect --format {{index .Config.Labels "org.opencontainers.image.version"}} '*|'image inspect --format {{index .Config.Labels "org.opencontainers.image.revision"}} '*)
+    installed="${OPSRABBIT_DEPLOY_DIR}/.release/current.json"
+    field=version
+    if [[ "$*" == *org.opencontainers.image.revision* ]]; then field=revision; fi
+    if [[ -f "$installed" && "${*: -1}" == "$(image_id "$(jq -er .images.backend "$installed")")" ]]; then
+      jq -er --arg field "$field" '.[$field]' "$installed"
+    elif [[ "$field" == revision ]]; then
+      echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    elif [[ "${TEST_FAILURE:-}" == metadata ]]; then
+      echo v0.0.0
+    else
+      echo v1.1.1
+    fi
+    exit 0 ;;
   'image inspect '*) grep -Fxq "${*: -1}" "$TEST_RELEASE_ROOT/pulled-images"; exit 0 ;;
   'inspect '*) echo connected; exit 0 ;;
   'network '*) exit 0 ;;

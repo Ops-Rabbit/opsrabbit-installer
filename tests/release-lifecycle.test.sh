@@ -76,7 +76,7 @@ for failure in provider-unhealthy provider-image; do
   fi
   [[ "$(cat "$test_root/preserved-image")" == "sha256:$(printf '%s' old-backend | sha256sum | cut -d' ' -f1)" ]]
   jq -e '.daemon == null and .web == null' "$test_root/containers.json" >/dev/null
-  [[ -f "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" ]]
+  jq -e '._deployment.managed_skills_preserved == true' "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" >/dev/null
   if grep -Eq '^up (daemon|web) ' "$test_root/lifecycle.log"; then echo 'Started application before lifecycle verification'; exit 1; fi
 done
 # A post-worker-stop failure must retain intent and prevent stale frontend serving.
@@ -93,6 +93,12 @@ jq -e '.services.worker.image == .services.daemon.image' "$OPSRABBIT_DEPLOY_DIR/
 grep -Fxq CUSTOM_SETTING=preserve-verbatim "$OPSRABBIT_DEPLOY_DIR/.env"
 grep -Fxq OPSRABBIT_SANDBOX_IMAGE=123456789012.dkr.ecr.us-east-1.amazonaws.com/vg-sandbox:v1.0.0 "$OPSRABBIT_DEPLOY_DIR/.env"
 if grep -Fq 'vg-sandbox:20261011-38113406925-1' "$test_root/pulled-images"; then echo 'Pulled legacy sandbox instead of release default'; exit 1; fi
+# Pending receipts written by older installers do not prove preservation.
+jq '._deployment={worker_was_running:true}' "$OPSRABBIT_DEPLOY_DIR/.release/current.json" > "$OPSRABBIT_DEPLOY_DIR/.release/pending.json"
+previous_image="$(jq -r .images.backend "$OPSRABBIT_DEPLOY_DIR/.release/current.json")"
+TEST_NO_DAEMON=1 "$ctl" update --skip-backup --version v1.1.1 > "$test_root/output" 2>&1
+[[ "$(cat "$test_root/preserved-image")" == "sha256:$(printf '%s' "$previous_image" | sha256sum | cut -d' ' -f1)" ]]
+[[ ! -f "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" ]]
 # Every mutator must acquire the deployment lock before inspecting or changing services.
 exec {held_lock}>"$OPSRABBIT_DEPLOY_DIR/.release/lock"
 flock "$held_lock"

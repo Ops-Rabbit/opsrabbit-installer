@@ -155,22 +155,32 @@ release_cleanup_images() {
 # verified collection from the current image before it is replaced.
 release_preserve_managed_skills() {
   local current=(docker compose --env-file "${env_file}" -f "${compose_file}")
-  local container image image_id pinned_scope result
+  local use_previous_manifest="${1:-false}" container="" image image_id pinned_scope result
   if [[ -f "${release_dir}/current.compose.json" ]]; then
     current+=(-f "${release_dir}/current.compose.json")
   fi
-  container="$("${current[@]}" ps --all --quiet daemon)" || return 1
+  if [[ "${use_previous_manifest}" != true ]]; then
+    container="$("${current[@]}" ps --all --quiet daemon)" || return 1
+  fi
   if [[ -n "${container}" ]]; then
     image_id="$(docker container inspect --format '{{.Image}}' "${container}")" || return 1
   else
     if [[ -f "${release_dir}/current.json" ]]; then
       image="$(jq -er '.images.backend' "${release_dir}/current.json")" || return 1
     else
+      if [[ "${use_previous_manifest}" == true ]]; then
+        echo "The previous image cannot be verified for this legacy pending upgrade. Resume it with the previous installer before updating." >&2
+        return 1
+      fi
       image="$(read_env OPSRABBIT_DAEMON_IMAGE)"
       [[ -n "${image}" ]] || return 1
       [[ "${image}" != opsrabbit-release:unconfigured ]] || return 0
     fi
     image_id="$(docker image inspect --format '{{.Id}}' "${image}")" || return 1
+    if [[ -f "${release_dir}/current.json" ]]; then
+      [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "${image_id}")" == "$(jq -er '.version' "${release_dir}/current.json")" ]] || return 1
+      [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "${image_id}")" == "$(jq -er '.revision' "${release_dir}/current.json")" ]] || return 1
+    fi
   fi
   [[ "${image_id}" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
   pinned_scope="$(mktemp "${release_dir}/preserve-skills.XXXXXX.json")" || return 1
@@ -326,11 +336,13 @@ release_deploy() {
   "${compose[@]}" config --quiet || return 1
   # Pull non-product dependencies too, before stopping any service.
   "${compose[@]}" pull || return 1
-  if [[ ! -f "${release_dir}/pending.json" ]]; then
-    release_preserve_managed_skills || { echo "Could not preserve installed Managed Skills. Existing services were left untouched." >&2; return 1; }
+  local pending="${release_dir}/pending.json" previous_manifest_only=false
+  if [[ ! -f "${pending}" ]] || ! jq -e '._deployment.managed_skills_preserved == true' "${pending}" >/dev/null; then
+    if [[ -f "${pending}" ]]; then previous_manifest_only=true; fi
+    release_preserve_managed_skills "${previous_manifest_only}" || { echo "Could not preserve installed Managed Skills. Existing services were left untouched." >&2; return 1; }
   fi
   pending_file="$(mktemp "${release_dir}/pending.XXXXXX")"
-  jq --argjson worker "${worker_running}" '._deployment={worker_was_running:$worker}' "${release_candidate}" > "${pending_file}"
+  jq --argjson worker "${worker_running}" '._deployment={worker_was_running:$worker,managed_skills_preserved:true}' "${release_candidate}" > "${pending_file}"
   chmod 0600 "${pending_file}"
   mv -- "${pending_file}" "${release_dir}/pending.json"
   release_started=true
