@@ -155,11 +155,30 @@ release_cleanup_images() {
 # verified collection from the current image before it is replaced.
 release_preserve_managed_skills() {
   local current=(docker compose --env-file "${env_file}" -f "${compose_file}")
+  local container image image_id pinned_scope result
   if [[ -f "${release_dir}/current.compose.json" ]]; then
     current+=(-f "${release_dir}/current.compose.json")
   fi
-  "${current[@]}" run --rm -T --no-deps --pull never --entrypoint node daemon --input-type=module - <<'NODE'
+  container="$("${current[@]}" ps --all --quiet daemon)" || return 1
+  if [[ -n "${container}" ]]; then
+    image_id="$(docker container inspect --format '{{.Image}}' "${container}")" || return 1
+  else
+    if [[ -f "${release_dir}/current.json" ]]; then
+      image="$(jq -er '.images.backend' "${release_dir}/current.json")" || return 1
+    else
+      image="$(read_env OPSRABBIT_DAEMON_IMAGE)"
+      [[ -n "${image}" ]] || return 1
+      [[ "${image}" != opsrabbit-release:unconfigured ]] || return 0
+    fi
+    image_id="$(docker image inspect --format '{{.Id}}' "${image}")" || return 1
+  fi
+  [[ "${image_id}" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+  pinned_scope="$(mktemp "${release_dir}/preserve-skills.XXXXXX.json")" || return 1
+  jq -n --arg image "${image_id}" '{services:{daemon:{image:$image}}}' > "${pinned_scope}" || { rm -f -- "${pinned_scope}"; return 1; }
+  result=0
+  "${current[@]}" -f "${pinned_scope}" run --rm -T --no-deps --pull never --entrypoint node daemon --input-type=module - <<'NODE' || result=$?
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 const source = "/opt/opsrabbit/resources/oob-skills";
@@ -169,7 +188,7 @@ try {
   if (error.code === "ENOENT") process.exit(0);
   throw error;
 }
-const store = path.join(process.env.OPSRABBIT_NODE_DATA_DIR, "managed-skills");
+const store = path.join(process.env.OPSRABBIT_NODE_DATA_DIR || path.join(os.homedir(), ".opsrabbit"), "managed-skills");
 const active = path.join(store, "active");
 try {
   await fs.readlink(active);
@@ -213,6 +232,8 @@ try {
   if (!activated) await fs.rm(generation, { recursive: true, force: true });
 }
 NODE
+  rm -f -- "${pinned_scope}"
+  return "${result}"
 }
 
 release_deploy() {
@@ -277,11 +298,7 @@ release_deploy() {
   # Pull non-product dependencies too, before stopping any service.
   "${compose[@]}" pull || return 1
   if [[ ! -f "${release_dir}/pending.json" ]]; then
-    local current_daemon
-    current_daemon="$(docker compose --env-file "${env_file}" -f "${compose_file}" ps --all --quiet daemon)" || return 1
-    if [[ -n "${current_daemon}" ]]; then
-      release_preserve_managed_skills || { echo "Could not preserve installed Managed Skills. The existing deployment was left running." >&2; return 1; }
-    fi
+    release_preserve_managed_skills || { echo "Could not preserve installed Managed Skills. Existing services were left untouched." >&2; return 1; }
   fi
   pending_file="$(mktemp "${release_dir}/pending.XXXXXX")"
   jq --argjson worker "${worker_running}" '._deployment={worker_was_running:$worker}' "${release_candidate}" > "${pending_file}"

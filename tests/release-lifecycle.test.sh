@@ -65,11 +65,16 @@ if TEST_FAILURE=preserve-skills "$ctl" deploy --adopt --backup-confirmed > "$tes
 grep -Fq 'Could not preserve installed Managed Skills' "$test_root/output"
 [[ ! -e "$test_root/lifecycle.log" && ! -e "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" ]]
 cmp "$test_root/original.env" "$OPSRABBIT_DEPLOY_DIR/.env"
+# A removed daemon still requires the old image, even for a legacy adoption.
+if TEST_NO_DAEMON=1 TEST_FAILURE=previous-image-missing "$ctl" deploy --adopt --backup-confirmed > "$test_root/output" 2>&1; then exit 1; fi
+grep -Fq 'Could not preserve installed Managed Skills' "$test_root/output"
+[[ ! -e "$test_root/lifecycle.log" && ! -e "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" ]]
 # Readiness and actual lifecycle image identity gate application startup.
 for failure in provider-unhealthy provider-image; do
   if TEST_FAILURE="$failure" "$ctl" deploy --adopt --backup-confirmed > "$test_root/output" 2>&1; then
     echo "Accepted $failure lifecycle server"; exit 1
   fi
+  [[ "$(cat "$test_root/preserved-image")" == "sha256:$(printf '%s' old-backend | sha256sum | cut -d' ' -f1)" ]]
   jq -e '.daemon == null and .web == null' "$test_root/containers.json" >/dev/null
   [[ -f "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" ]]
   if grep -Eq '^up (daemon|web) ' "$test_root/lifecycle.log"; then echo 'Started application before lifecycle verification'; exit 1; fi

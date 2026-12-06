@@ -43,6 +43,7 @@ case "$*" in
   *'config --services') printf 'postgres\ndaemon\nweb\nopensandbox-server\n'; exit 0 ;;
   *' ps -q daemon'|*' ps -q web'|*' ps --all --quiet daemon') echo fixture-container; exit 0 ;;
   *' run --rm -T --no-deps --pull never --entrypoint node daemon --input-type=module -') cat >/dev/null; exit 0 ;;
+  'container inspect --format {{.Image}} '*) printf 'sha256:%064d\n' 1; exit 0 ;;
   'inspect --format {{.Image}} '*|'image inspect --format {{.Id}} '*) echo sha256:fixture-image-id; exit 0 ;;
   'image inspect --format {{.Os}}/{{.Architecture}} '* )
     case "$(uname -m)" in x86_64|amd64) echo linux/amd64 ;; aarch64|arm64) echo linux/arm64 ;; esac

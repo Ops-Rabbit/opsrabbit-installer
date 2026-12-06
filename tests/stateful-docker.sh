@@ -5,7 +5,7 @@ set -euo pipefail
 state="$TEST_RELEASE_ROOT/containers.json"
 log="$TEST_RELEASE_ROOT/lifecycle.log"
 if [[ ! -f "$state" ]]; then echo '{"daemon":"old-backend","web":"old-web","worker":"old-backend"}' > "$state"; fi
-image_id() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
+image_id() { printf 'sha256:'; printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
 case "$*" in
   'image ls --no-trunc --digests --format {{json .}}')
     [[ "${TEST_FAILURE:-}" != image-list ]] || exit 1
@@ -13,6 +13,7 @@ case "$*" in
   'container ls --all --quiet')
     [[ "${TEST_FAILURE:-}" != container-list ]] || exit 1
     if [[ -f "$TEST_RELEASE_ROOT/image-containers.json" ]]; then jq -r 'keys[]' "$TEST_RELEASE_ROOT/image-containers.json"; fi; exit 0 ;;
+  'container inspect --format {{.Image}} fixture-daemon') image_id "$(jq -er .daemon "$state")"; exit ;;
   'container inspect --format {{.Image}} '*)
     [[ "${TEST_FAILURE:-}" != container-inspect ]] || exit 1
     jq -er --arg id "${*: -1}" '.[$id]' "$TEST_RELEASE_ROOT/image-containers.json"; exit ;;
@@ -36,7 +37,7 @@ case "$*" in
       case "$(uname -m)" in x86_64|amd64) echo linux/amd64 ;; aarch64|arm64) echo linux/arm64 ;; esac
     fi
     exit 0 ;;
-  'image inspect --format {{.Id}} '*) image_id "${*: -1}"; exit 0 ;;
+  'image inspect --format {{.Id}} '*) [[ "${TEST_FAILURE:-}" != previous-image-missing ]] || exit 1; image_id "${*: -1}"; exit 0 ;;
   'image inspect --format {{index .Config.Labels "org.opencontainers.image.version"}} '*) [[ "${TEST_FAILURE:-}" == metadata ]] && echo v0.0.0 || echo v1.1.1; exit 0 ;;
   'image inspect --format {{index .Config.Labels "org.opencontainers.image.revision"}} '*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; exit 0 ;;
   'image inspect '*) grep -Fxq "${*: -1}" "$TEST_RELEASE_ROOT/pulled-images"; exit 0 ;;
@@ -58,8 +59,15 @@ case "$args" in
   *' run --rm -T --no-deps --pull never --entrypoint node daemon --input-type=module -')
     cat >/dev/null
     [[ "${TEST_FAILURE:-}" != preserve-skills ]] || exit 1
+    while [[ "$#" -gt 0 && "$1" != run ]]; do
+      if [[ "$1" == -f ]]; then scope="$2"; shift; fi
+      shift
+    done
+    jq -er '.services.daemon.image | select(test("^sha256:[a-f0-9]{64}$"))' "$scope" > "$TEST_RELEASE_ROOT/preserved-image"
     printf '%s\n' 'preserve-skills' >> "$log"; exit 0 ;;
-  *' ps --all --quiet daemon') echo fixture-daemon; exit 0 ;;
+  *' ps --all --quiet daemon')
+    if [[ "${TEST_NO_DAEMON:-}" != 1 ]] && jq -e '.daemon != null' "$state" >/dev/null; then echo fixture-daemon; fi
+    exit 0 ;;
   *' ps -q '*) service="${*: -1}"; if jq -e --arg service "$service" '.[$service] != null' "$state" >/dev/null; then echo "fixture-$service"; fi; exit 0 ;;
 esac
 service="${*: -1}"
