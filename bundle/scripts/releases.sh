@@ -151,6 +151,70 @@ release_cleanup_images() {
   done <<<"${plan}"
 }
 
+# Old images may hold Managed Skills outside the persistent volume. Copy the
+# verified collection from the current image before it is replaced.
+release_preserve_managed_skills() {
+  local current=(docker compose --env-file "${env_file}" -f "${compose_file}")
+  if [[ -f "${release_dir}/current.compose.json" ]]; then
+    current+=(-f "${release_dir}/current.compose.json")
+  fi
+  "${current[@]}" run --rm -T --no-deps --pull never --entrypoint node daemon --input-type=module - <<'NODE'
+import fs from "node:fs/promises";
+import path from "node:path";
+
+const source = "/opt/opsrabbit/resources/oob-skills";
+try {
+  await fs.access(path.join(source, "manifest.json"));
+} catch (error) {
+  if (error.code === "ENOENT") process.exit(0);
+  throw error;
+}
+const store = path.join(process.env.OPSRABBIT_NODE_DATA_DIR, "managed-skills");
+const active = path.join(store, "active");
+try {
+  await fs.readlink(active);
+  process.exit(0);
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+}
+const { loadBundledSkills } = await import(
+  "/opt/opsrabbit/apps/backend/dist/services/bundled-skills.js"
+);
+const manifest = loadBundledSkills(source);
+if (!manifest.skills.length) process.exit(0);
+await fs.mkdir(store, { recursive: true, mode: 0o700 });
+const generation = await fs.mkdtemp(path.join(store, "generation-"));
+let activated = false;
+try {
+  for (const skill of manifest.skills) {
+    for (const filename of Object.keys(skill.files)) {
+      const relative = path.join(skill.name, filename);
+      const destination = path.join(generation, relative);
+      await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
+      await fs.writeFile(destination, await fs.readFile(path.join(source, relative)), {
+        mode: 0o600,
+        flag: "wx",
+      });
+    }
+  }
+  await fs.writeFile(path.join(generation, "manifest.json"), JSON.stringify(manifest), {
+    mode: 0o600,
+    flag: "wx",
+  });
+  loadBundledSkills(generation);
+  try {
+    await fs.symlink(path.basename(generation), active);
+    activated = true;
+    console.log("Preserved the installed Managed Skill packages.");
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+} finally {
+  if (!activated) await fs.rm(generation, { recursive: true, force: true });
+}
+NODE
+}
+
 release_deploy() {
   local requested="" adopt=false backup=false skip_backup=false ecr_password_stdin=false option override worker_running=false worker_defined=false pending_file worker_id image host_platform lifecycle_image
   while [[ "$#" -gt 0 ]]; do
@@ -183,7 +247,7 @@ release_deploy() {
     echo "An interrupted release is pending. Resume that exact version before selecting another release." >&2; return 1
   fi
   printf 'Selected OpsRabbit solution release %s.\n' "$(jq -r .version "${release_candidate}")"
-  echo "Any bundled managed agents and skills are updated with this solution release. Existing tenant permissions remain in effect."
+  echo "Managed Agents update with the solution. Installed Managed Skills and tenant permissions are preserved."
   release_cleanup_images || return 1
   while IFS= read -r image; do release_pull_native "${host_platform}" "${image}" || return 1; done < <(jq -r '.images | .backend,.frontend,.sandbox' "${release_candidate}")
   # A custom workload is preserved rather than replaced by the release default.
@@ -212,6 +276,13 @@ release_deploy() {
   "${compose[@]}" config --quiet || return 1
   # Pull non-product dependencies too, before stopping any service.
   "${compose[@]}" pull || return 1
+  if [[ ! -f "${release_dir}/pending.json" ]]; then
+    local current_daemon
+    current_daemon="$(docker compose --env-file "${env_file}" -f "${compose_file}" ps --all --quiet daemon)" || return 1
+    if [[ -n "${current_daemon}" ]]; then
+      release_preserve_managed_skills || { echo "Could not preserve installed Managed Skills. The existing deployment was left running." >&2; return 1; }
+    fi
+  fi
   pending_file="$(mktemp "${release_dir}/pending.XXXXXX")"
   jq --argjson worker "${worker_running}" '._deployment={worker_was_running:$worker}' "${release_candidate}" > "${pending_file}"
   chmod 0600 "${pending_file}"

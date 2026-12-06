@@ -130,7 +130,7 @@ Configuration is stored at `/opt/opsrabbit/.env` by default. Back it up securely
 
 Persistent data is held in Docker named volumes. Back up PostgreSQL, the OpsRabbit data volume, and the `opensandbox-state` lifecycle database before upgrades.
 
-Solution releases can include managed agents and skills packaged in the backend image. The existing solution update command covers those bundled changes together; there is no separate skill download, registry polling or per-skill approval in the installer. Existing tenant permissions still apply. The helper prints the selected solution version and this scope before image cleanup/pulls or maintenance. Review the product release notes and verify backups before authorizing an update. This does not change the existing backup flags or recovery procedure.
+Solution releases install Managed Agent updates and preserve installed Managed Skills and their tenant settings. If the previous backend image contains Managed Skill packages, the installer copies verified bytes from that image to the existing OpsRabbit data volume before replacing it. Deployment administrators fetch new Managed Skill versions separately from the Skills page. Review the product release notes and verify backups before authorizing an update.
 
 ## Enable sandbox execution
 

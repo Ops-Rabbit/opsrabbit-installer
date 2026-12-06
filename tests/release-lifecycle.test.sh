@@ -60,6 +60,11 @@ cmp "$test_root/original.env" "$OPSRABBIT_DEPLOY_DIR/.env"
 if TEST_FAILURE=provider-pull "$ctl" deploy --adopt --backup-confirmed > "$test_root/output" 2>&1; then exit 1; fi
 [[ ! -e "$test_root/lifecycle.log" && ! -e "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" ]]
 cmp "$test_root/original.env" "$OPSRABBIT_DEPLOY_DIR/.env"
+# A failed preservation step leaves the old deployment active and recoverable.
+if TEST_FAILURE=preserve-skills "$ctl" deploy --adopt --backup-confirmed > "$test_root/output" 2>&1; then exit 1; fi
+grep -Fq 'Could not preserve installed Managed Skills' "$test_root/output"
+[[ ! -e "$test_root/lifecycle.log" && ! -e "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" ]]
+cmp "$test_root/original.env" "$OPSRABBIT_DEPLOY_DIR/.env"
 # Readiness and actual lifecycle image identity gate application startup.
 for failure in provider-unhealthy provider-image; do
   if TEST_FAILURE="$failure" "$ctl" deploy --adopt --backup-confirmed > "$test_root/output" 2>&1; then
@@ -76,7 +81,7 @@ jq -e '._deployment.worker_was_running == true' "$OPSRABBIT_DEPLOY_DIR/.release/
 if "$ctl" start > "$test_root/output" 2>&1; then echo 'Start bypassed pending recovery'; exit 1; fi
 "$ctl" deploy --adopt --backup-confirmed --version v1.1.1 > "$test_root/output" 2>&1
 grep -Fxq 'Selected OpsRabbit solution release v1.1.1.' "$test_root/output"
-grep -Fxq 'Any bundled managed agents and skills are updated with this solution release. Existing tenant permissions remain in effect.' "$test_root/output"
+grep -Fxq 'Managed Agents update with the solution. Installed Managed Skills and tenant permissions are preserved.' "$test_root/output"
 jq -e '.worker == .daemon and (.web | contains("vg-webapp:v1.1.1")) and (.daemon | contains("vg-backend:v1.1.1"))' "$test_root/containers.json" >/dev/null
 [[ ! -f "$OPSRABBIT_DEPLOY_DIR/.release/pending.json" ]]
 jq -e '.services.worker.image == .services.daemon.image' "$OPSRABBIT_DEPLOY_DIR/.release/current.compose.json" >/dev/null

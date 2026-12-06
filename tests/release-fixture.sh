@@ -41,7 +41,8 @@ case "$*" in
   'image ls --no-trunc --digests --format {{json .}}'|'container ls --all --quiet') exit 0 ;;
   *'config --format json') cat "$TEST_RELEASE_ROOT/compose.json"; exit 0 ;;
   *'config --services') printf 'postgres\ndaemon\nweb\nopensandbox-server\n'; exit 0 ;;
-  *' ps -q daemon'|*' ps -q web') echo fixture-container; exit 0 ;;
+  *' ps -q daemon'|*' ps -q web'|*' ps --all --quiet daemon') echo fixture-container; exit 0 ;;
+  *' run --rm -T --no-deps --pull never --entrypoint node daemon --input-type=module -') cat >/dev/null; exit 0 ;;
   'inspect --format {{.Image}} '*|'image inspect --format {{.Id}} '*) echo sha256:fixture-image-id; exit 0 ;;
   'image inspect --format {{.Os}}/{{.Architecture}} '* )
     case "$(uname -m)" in x86_64|amd64) echo linux/amd64 ;; aarch64|arm64) echo linux/arm64 ;; esac

@@ -55,6 +55,11 @@ case "$args" in
   *'config --format json') cat "$TEST_RELEASE_ROOT/compose.json"; exit 0 ;;
   *' pull') [[ "${TEST_FAILURE:-}" != provider-pull ]]; exit ;;
   *'config --quiet'|*' ps'|*' restart') exit 0 ;;
+  *' run --rm -T --no-deps --pull never --entrypoint node daemon --input-type=module -')
+    cat >/dev/null
+    [[ "${TEST_FAILURE:-}" != preserve-skills ]] || exit 1
+    printf '%s\n' 'preserve-skills' >> "$log"; exit 0 ;;
+  *' ps --all --quiet daemon') echo fixture-daemon; exit 0 ;;
   *' ps -q '*) service="${*: -1}"; if jq -e --arg service "$service" '.[$service] != null' "$state" >/dev/null; then echo "fixture-$service"; fi; exit 0 ;;
 esac
 service="${*: -1}"
