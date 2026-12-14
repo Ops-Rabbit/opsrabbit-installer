@@ -92,6 +92,7 @@ case "$*" in
     if [[ "${TEST_FAILURE:-}" == token ]]; then echo "Rejected $token" >&2; exit 1; fi
     ;;
   'manifest inspect '*)
+    if [[ "$*" == *':v1.8.8' ]]; then echo 'manifest unknown' >&2; exit 1; fi
     if [[ "${TEST_FAILURE:-}" == provider-manifest && "$*" == *'customer.invalid/lifecycle:v2.3.4' ]]; then
       echo 'Access denied to lifecycle image' >&2; exit 1
     fi
@@ -174,6 +175,7 @@ assert_no_compose_calls() {
   fi
 }
 
+cp "${deploy}/.env" "${test_root}/custom.env"
 touch "${input}"
 if run_ctl deploy; then echo 'Missing selection accepted ambient role'; exit 1; fi
 [[ ! -s "${log}" ]]
@@ -214,6 +216,8 @@ for action in login restart; do
   [[ ! -s "${log}" ]]
 done
 
+# Earlier deployment replaced the backend and web pins. Restore the custom fixture.
+cp "${test_root}/custom.env" "${deploy}/.env"
 printf '4\nfixture-profile\n' > "${input}"
 run_ctl auth configure
 [[ "$(cat "${state}")" == $'profile\nfixture-profile' ]]
@@ -223,6 +227,26 @@ grep -Fxq 'docker manifest inspect customer.invalid/lifecycle:v2.3.4' "${log}"
 assert_no_service_changes
 assert_ephemeral_cleanup
 echo 'PASS: explicit profile verifies all images and ignores every ambient provider'
+
+# ECR retention can remove all three installed tags before credentials are renewed.
+sed -i -e 's|/backend:test|/vg-backend:v1.8.8|' -e 's|/web:test|/vg-webapp:v1.8.8|' \
+  -e 's|/sandbox:test|/vg-sandbox:v1.8.8|' "${deploy}/.env"
+[[ "$(grep -c ':v1.8.8$' "${deploy}/.env")" == 3 ]]
+for command in "auth configure" "auth login" login; do
+  printf '4\nfixture-profile\nq\n' > "${input}"
+  run_ctl $command
+  grep -q '^docker login ' "${log}"
+  grep -Fxq 'docker manifest inspect customer.invalid/lifecycle:v2.3.4' "${log}"
+  if grep -q ':v1.8.8' "${log}"; then echo 'Checked expired product tag'; exit 1; fi
+  assert_no_service_changes
+  assert_ephemeral_cleanup
+done
+# Custom images must still be readable, even when they use a version-shaped tag.
+sed -i 's|/vg-sandbox:v1.8.8|/custom-sandbox:v1.8.8|' "${deploy}/.env"
+if run_ctl login; then echo 'Accepted missing custom sandbox'; exit 1; fi
+grep -q 'Cannot read image .*/custom-sandbox:v1.8.8' "${output}"
+cp "${test_root}/custom.env" "${deploy}/.env"
+echo 'PASS: expired managed tags do not block login and custom images remain checked'
 
 cp "${state}" "${test_root}/selected-state"
 failure=identity
@@ -234,6 +258,7 @@ assert_no_secrets
 failure=""
 echo 'PASS: supplied token updates without renewing or replacing the selected AWS identity'
 
+cp "${test_root}/custom.env" "${deploy}/.env"
 for action in login deploy update; do
   run_ctl "${action}"
   if [[ "${action}" == login ]]; then
@@ -316,6 +341,7 @@ grep -q '^aws login --remote ' "${log}"
 echo 'PASS: browser selection and renewal use a named deployment profile'
 cp "${test_root}/home/.aws/opsrabbit/config" "${test_root}/previous-browser-config"
 cp "${state}" "${test_root}/previous-state"
+cp "${test_root}/custom.env" "${deploy}/.env"
 browser_session=rejected
 failure=manifest
 printf '1\nq\n' > "${input}"
