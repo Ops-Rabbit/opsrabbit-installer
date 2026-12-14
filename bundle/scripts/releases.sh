@@ -75,12 +75,20 @@ release_verify() {
   done
 }
 
+release_manages_tag() {
+  local image="$1" repository="$2" tag
+  tag="${image#"${ecr_registry}/${repository}:"}"
+  # Compare the full suffix so custom repositories and digests stay pinned.
+  [[ "${image}" != "${tag}" ]] || return 1
+  [[ "${tag}" =~ ^[0-9]{8}-[0-9]+(-[0-9]+)?$ || "${tag}" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+}
+
 release_manages_sandbox() {
-  local image="$1" tag="${1##*:}"
+  local image="$1"
   case "${image}" in
     opsrabbit-release:unconfigured|opsrabbit-sandbox:latest|"${ecr_registry}/vg-sandbox:latest"|"") return 0 ;;
   esac
-  if [[ "${image}" == "${ecr_registry}/vg-sandbox:"* && "${tag}" =~ ^[0-9]{8}-[0-9]+(-[0-9]+)?$ ]]; then return 0; fi
+  release_manages_tag "${image}" vg-sandbox && return 0
   [[ "${image}" == "$(jq -r '.images.sandbox // empty' "${release_dir}/current.json" 2>/dev/null || true)" ]]
 }
 

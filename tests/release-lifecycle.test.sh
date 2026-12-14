@@ -94,6 +94,16 @@ sed -i 's|^OPSRABBIT_SANDBOX_IMAGE=.*|OPSRABBIT_SANDBOX_IMAGE=123456789012.dkr.e
 "$ctl" update --skip-backup --version v1.1.1 > "$test_root/output" 2>&1
 grep -Fxq OPSRABBIT_SANDBOX_IMAGE=123456789012.dkr.ecr.us-east-1.amazonaws.com/vg-sandbox:v1.0.0 "$OPSRABBIT_DEPLOY_DIR/.env"
 if grep -Fq 'vg-sandbox:20261001-123456789' "$test_root/pulled-images"; then echo 'Pulled earlier legacy sandbox instead of release default'; exit 1; fi
+# A stale official tag can be missing from ECR during adoption or after a partial update.
+registry=123456789012.dkr.ecr.us-east-1.amazonaws.com
+cp "$test_root/release.json" "$test_root/legacy-release.json"
+jq '.images.sandbox |= sub("v1.0.0"; "v1.1.1")' "$test_root/legacy-release.json" > "$test_root/release.json"
+sed -i "s|^OPSRABBIT_SANDBOX_IMAGE=.*|OPSRABBIT_SANDBOX_IMAGE=$registry/vg-sandbox:v1.8.8|" "$OPSRABBIT_DEPLOY_DIR/.env"
+"$ctl" update --skip-backup --version v1.1.1 > "$test_root/output" 2>&1
+if grep -Fxq "$registry/vg-sandbox:v1.8.8" "$test_root/pulled-images"; then echo 'Pulled stale release tag'; exit 1; fi
+grep -Fxq "OPSRABBIT_SANDBOX_IMAGE=$registry/vg-sandbox:v1.1.1" "$OPSRABBIT_DEPLOY_DIR/.env"
+grep -Fxq "$registry/vg-sandbox:v1.1.1" "$test_root/pulled-images"
+mv "$test_root/legacy-release.json" "$test_root/release.json"
 # Adoption and reapplication must preserve a deliberately customized workload.
 sed -i 's|^OPSRABBIT_SANDBOX_IMAGE=.*|OPSRABBIT_SANDBOX_IMAGE=customer.invalid/workload:v2.3.4|' "$OPSRABBIT_DEPLOY_DIR/.env"
 # Existing callers still need confirmation; skipping it must be explicit.
@@ -136,11 +146,9 @@ for arch in aarch64 arm64; do
   grep -Fxq 'linux/arm64 customer.invalid/lifecycle:v2.3.4' "$test_root/pull-platforms"
   grep -Fxq 'linux/arm64 customer.invalid/workload:v2.3.4' "$test_root/pull-platforms"
 done
-# Cleanup runs through the administrator CLI, preserving container identities,
-# selected sandbox pins and newer/custom/unrelated images across failed pulls.
-registry=123456789012.dkr.ecr.us-east-1.amazonaws.com
+# Cleanup protects selected sandbox pins and newer/custom/unrelated images across failed pulls.
 jq '.version="v1.0.9" | .images.backend |= sub("v1.1.1"; "v1.0.9") | .images.frontend |= sub("v1.1.1"; "v1.0.9") | .images.sandbox |= sub("v1.0.0"; "v0.9.0")' "$test_root/release.json" > "$OPSRABBIT_DEPLOY_DIR/.release/current.json"
-sed -i "s|^OPSRABBIT_SANDBOX_IMAGE=.*|OPSRABBIT_SANDBOX_IMAGE=$registry/vg-sandbox:v0.2.0|" "$OPSRABBIT_DEPLOY_DIR/.env"
+sed -i "s|^OPSRABBIT_SANDBOX_IMAGE=.*|OPSRABBIT_SANDBOX_IMAGE=$registry/vg-sandbox:custom|" "$OPSRABBIT_DEPLOY_DIR/.env"
 jq '.images.sandbox="123456789012.dkr.ecr.us-east-1.amazonaws.com/vg-sandbox:v0.1.0"' "$test_root/release.json" > "$OPSRABBIT_DEPLOY_DIR/.release/pending.json"
 cat > "$test_root/image-containers.json" <<'CONTAINERS'
 {"running":"sha256:running","stopped":"sha256:stopped"}
@@ -149,7 +157,7 @@ CONTAINERS
 add_image() {
   jq -nc --arg ref "$1" --arg id "$2" '{Repository:($ref|split(":")[0]),Tag:($ref|split(":")[1]),ID:$id,Digest:"<none>"}' >> "$test_root/images.jsonl"
 }
-for spec in 'vg-backend:v0.8.0 backlog' 'vg-webapp:v0.8.0 web-backlog' 'vg-sandbox:v0.8.0 sandbox-backlog' 'vg-backend:v1.0.9 installed-backend' 'vg-webapp:v1.0.9 installed-web' 'vg-sandbox:v0.9.0 installed-sandbox' 'vg-sandbox:v1.0.0 candidate-sandbox' 'vg-sandbox:v0.1.0 pending-sandbox' 'vg-sandbox:v0.2.0 custom-sandbox' 'vg-backend:v0.5.0 running' 'vg-webapp:v0.5.0 stopped' 'vg-backend:v1.10.0 future' 'vg-backend:latest custom-tag' 'vg-backend:20261001-123 legacy-tag' 'vg-backend-other:v0.8.0 unrelated'; do
+for spec in 'vg-backend:v0.8.0 backlog' 'vg-webapp:v0.8.0 web-backlog' 'vg-sandbox:v0.8.0 sandbox-backlog' 'vg-backend:v1.0.9 installed-backend' 'vg-webapp:v1.0.9 installed-web' 'vg-sandbox:v0.9.0 installed-sandbox' 'vg-sandbox:v1.0.0 candidate-sandbox' 'vg-sandbox:v0.1.0 pending-sandbox' 'vg-sandbox:custom custom-sandbox' 'vg-backend:v0.5.0 running' 'vg-webapp:v0.5.0 stopped' 'vg-backend:v1.10.0 future' 'vg-backend:latest custom-tag' 'vg-backend:20261001-123 legacy-tag' 'vg-backend-other:v0.8.0 unrelated'; do
   read -r ref id <<< "$spec"
   add_image "$registry/$ref" "sha256:$id"
 done

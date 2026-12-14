@@ -162,8 +162,12 @@ auth_validate() {
   echo "Checking access to required image manifests..."
   for image_key in OPSRABBIT_DAEMON_IMAGE OPSRABBIT_WEB_IMAGE OPSRABBIT_SANDBOX_IMAGE; do
     image="$(read_env "${image_key}")" || return 1
-    if [[ "${image}" == opsrabbit-release:unconfigured ]]; then
-      echo "Product images will be checked after release selection."
+    # ECR may have expired installed tags. Deployment checks the selected release before downtime.
+    if [[ "${image}" == opsrabbit-release:unconfigured ]] ||
+      { [[ "${image_key}" == OPSRABBIT_DAEMON_IMAGE ]] && release_manages_tag "${image}" vg-backend; } ||
+      { [[ "${image_key}" == OPSRABBIT_WEB_IMAGE ]] && release_manages_tag "${image}" vg-webapp; } ||
+      { [[ "${image_key}" == OPSRABBIT_SANDBOX_IMAGE ]] && release_manages_sandbox "${image}"; }; then
+      echo "  ${image_key}: checked during deployment after release selection."
       continue
     fi
     if ! docker manifest inspect "${image}" >/dev/null; then
