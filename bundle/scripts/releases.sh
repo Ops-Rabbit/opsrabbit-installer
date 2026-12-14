@@ -76,11 +76,15 @@ release_verify() {
 }
 
 release_manages_sandbox() {
-  local image="$1" tag="${1##*:}"
+  local image="$1" tag="${1#"${ecr_registry}/vg-sandbox:"}"
   case "${image}" in
     opsrabbit-release:unconfigured|opsrabbit-sandbox:latest|"${ecr_registry}/vg-sandbox:latest"|"") return 0 ;;
   esac
-  if [[ "${image}" == "${ecr_registry}/vg-sandbox:"* && "${tag}" =~ ^[0-9]{8}-[0-9]+(-[0-9]+)?$ ]]; then return 0; fi
+  # Adoption and interrupted updates can leave .env out of sync with current.json.
+  # Match the entire suffix so a digest or a custom repository cannot look like a release.
+  if [[ "${image}" != "${tag}" ]]; then
+    if [[ "${tag}" =~ ^[0-9]{8}-[0-9]+(-[0-9]+)?$ || "${tag}" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then return 0; fi
+  fi
   [[ "${image}" == "$(jq -r '.images.sandbox // empty' "${release_dir}/current.json" 2>/dev/null || true)" ]]
 }
 
